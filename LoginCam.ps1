@@ -156,8 +156,19 @@ function Capture-Photo($reason="manual") {
     Ensure-FFmpeg
     $cam = Detect-Camera
     $ts  = Get-Date -Format "yyyyMMdd_HHmmss"
-    $out = Join-Path $CapDir ("login_${ts}.jpg")
-    Write-Log "Capturando foto ($reason) desde '$cam' -> $out"
+    
+    # Determinar el tipo de evento basado en el contexto
+    $eventType = $reason
+    if ($reason -eq "logon") {
+        # Verificar si es realmente un logon o un unlock
+        $recentUnlockEvents = Get-WinEvent -FilterHashtable @{LogName='Security'; ID=4801; StartTime=(Get-Date).AddMinutes(-2)} -MaxEvents 1 -ErrorAction SilentlyContinue
+        if ($recentUnlockEvents) {
+            $eventType = "unlock"
+        }
+    }
+    
+    $out = Join-Path $CapDir ("${eventType}_${ts}.jpg")
+    Write-Log "Capturando foto ($eventType) desde '$cam' -> $out"
 
     # Tomar 1 frame de la cámara
     $cmd = @(
@@ -195,9 +206,12 @@ function Install-Task {
     $scriptPath = $MyInvocation.MyCommand.Path
 
     $action = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptPath`" -Capture"
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:UserName
+    
+    # Crear trigger para login
+    $triggerLogon = New-ScheduledTaskTrigger -AtLogOn -User $env:UserName
+    
     $principal = New-ScheduledTaskPrincipal -UserId $env:UserName -RunLevel Highest
-    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -StartWhenAvailable
+    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
 
     # Si ya existe, reemplazar
     if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
@@ -205,10 +219,50 @@ function Install-Task {
     }
 
     try {
-        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings | Out-Null
-        Write-Log "Tarea programada creada: $TaskName (usuario: $env:UserName)"
+        # Crear la tarea con el trigger de logon
+        Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $triggerLogon -Principal $principal -Settings $settings | Out-Null
+        
+        # Ahora modificar la tarea para agregar el trigger de unlock usando schtasks
+        $schtasksCmd = "schtasks.exe"
+        $xmlFile = Join-Path $env:TEMP "LoginCam_Task.xml"
+        
+        # Exportar la tarea actual
+        & $schtasksCmd /Query /TN $TaskName /XML | Out-File -FilePath $xmlFile -Encoding UTF8
+        
+        # Leer el XML y agregar el trigger de unlock
+        $taskXml = Get-Content $xmlFile -Raw
+        
+        # Crear el trigger de unlock XML
+        $unlockTriggerXml = @"
+    <EventTrigger>
+      <Enabled>true</Enabled>
+      <Subscription>&lt;QueryList&gt;&lt;Query Id="0" Path="Security"&gt;&lt;Select Path="Security"&gt;*[System[EventID=4801 and TimeCreated[timediff(@SystemTime) &amp;lt;= 30000]]]&lt;/Select&gt;&lt;/Query&gt;&lt;/QueryList&gt;</Subscription>
+    </EventTrigger>
+"@
+        
+        # Buscar el cierre de </Triggers> e insertar el nuevo trigger antes
+        if ($taskXml -match '</Triggers>') {
+            $taskXml = $taskXml -replace '</Triggers>', "$unlockTriggerXml`n  </Triggers>"
+            
+            # Guardar el XML modificado
+            $taskXml | Out-File -FilePath $xmlFile -Encoding UTF8
+            
+            # Eliminar la tarea actual y recrear con el XML modificado
+            & $schtasksCmd /Delete /TN $TaskName /F | Out-Null
+            & $schtasksCmd /Create /TN $TaskName /XML $xmlFile | Out-Null
+            
+            Write-Log "Tarea programada creada: $TaskName (usuario: $env:UserName)"
+            Write-Log "Triggers configurados: Login + Desbloqueo de sesión (Event ID 4801)"
+        } else {
+            Write-Log "No se pudo modificar el XML de la tarea. Usando solo trigger de login."
+        }
+        
+        # Limpiar archivo temporal
+        Remove-Item $xmlFile -ErrorAction SilentlyContinue
+        
     } catch {
-        throw "Error al crear la tarea programada: $($_.Exception.Message)"
+        Write-Log "Error al configurar triggers avanzados: $($_.Exception.Message)"
+        Write-Log "La tarea funcionará solo para login, no para desbloqueo."
     }
 }
 
@@ -225,8 +279,11 @@ function Uninstall-Task {
 try {
     if ($Install) {
         Install-Task
-        Write-Host "`nListo ✅: la PC sacará una foto en cada inicio de sesión del usuario '$env:UserName'."
-        Write-Host "Pro tip: probá ahora con: powershell -File `"$($MyInvocation.MyCommand.Path)`" -Capture"
+        Write-Host "`nListo: la PC sacará una foto en cada inicio de sesión Y desbloqueo del usuario '$env:UserName'."
+        Write-Host "Tipos de captura configurados:"
+        Write-Host "   • Al iniciar sesión (logon_YYYYMMDD_HHMMSS.jpg)"
+        Write-Host "   • Al desbloquear pantalla (unlock_YYYYMMDD_HHMMSS.jpg)"
+        Write-Host "`nPro tip: probá ahora con: powershell -File `"$($MyInvocation.MyCommand.Path)`" -Capture"
         exit 0
     }
     elseif ($Uninstall) {

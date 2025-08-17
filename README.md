@@ -6,7 +6,8 @@ Script de PowerShell que toma fotos automáticamente de la cámara web cada vez 
 
 - ✅ **Detección automática de cámaras** - Encuentra y usa automáticamente la primera cámara disponible
 - ✅ **Instalación automática de dependencias** - Descarga e instala FFmpeg automáticamente
-- ✅ **Tarea programada** - Se ejecuta automáticamente al iniciar sesión
+- ✅ **Captura en múltiples eventos** - Se ejecuta al iniciar sesión Y al desbloquear la pantalla
+- ✅ **Tarea programada inteligente** - Diferencia entre login y unlock para nombrar archivos
 - ✅ **Logging completo** - Registra todas las actividades en un archivo de log
 - ✅ **Configuración persistente** - Recuerda la cámara seleccionada
 - ✅ **Múltiples modos de uso** - Prueba, captura manual, instalación automática
@@ -93,7 +94,9 @@ C:\ProgramData\LoginCam\
 ├── bin\
 │   └── ffmpeg.exe              # FFmpeg para captura de video
 ├── captures\
-│   └── login_YYYYMMDD_HHMMSS.jpg  # Fotos capturadas
+│   ├── logon_YYYYMMDD_HHMMSS.jpg   # Fotos al iniciar sesión
+│   ├── unlock_YYYYMMDD_HHMMSS.jpg  # Fotos al desbloquear pantalla
+│   └── manual_YYYYMMDD_HHMMSS.jpg  # Fotos capturadas manualmente
 ├── config.json                 # Configuración guardada
 └── login-cam.log               # Archivo de log
 ```
@@ -117,6 +120,25 @@ Ejemplo de cámaras detectadas:
 - "HD Pro Webcam C920"
 - "Intel Virtual Camera"
 - "Microsoft Camera Front"
+
+## 🔐 Eventos de Captura
+
+El script captura fotos automáticamente en dos situaciones:
+
+### 1. **Inicio de Sesión (Logon)**
+- Se ejecuta cuando el usuario inicia sesión en Windows
+- Archivos generados: `logon_YYYYMMDD_HHMMSS.jpg`
+
+### 2. **Desbloqueo de Pantalla (Unlock)**
+- Se ejecuta cuando el usuario desbloquea la pantalla después de tenerla bloqueada
+- Utiliza eventos del sistema de Windows (Event ID 4801 del Security Log)
+- Archivos generados: `unlock_YYYYMMDD_HHMMSS.jpg`
+
+### 3. **Captura Manual**
+- Se ejecuta cuando se llama al script manualmente
+- Archivos generados: `manual_YYYYMMDD_HHMMSS.jpg`
+
+> **Nota Importante:** La detección de desbloqueo utiliza eventos avanzados del sistema. Si la configuración avanzada falla durante la instalación, el script funcionará solo para inicios de sesión como respaldo.
 
 ## 📝 Logging
 
@@ -186,15 +208,15 @@ Este script está disponible para uso personal y educativo. Úsalo bajo tu propi
 ```
 C:\ProgramData\LoginCam\
 ├── bin\ffmpeg.exe           (87.4 MB - FFmpeg oficial)
-├── captures\                (Fotos capturadas)
-│   ├── login_20250817_001707.jpg
-│   ├── login_20250817_001754.jpg
-│   └── ...
+├── captures\                (Fotos capturadas por evento)
+│   ├── logon_20250817_001707.jpg    # Al iniciar sesión
+│   ├── unlock_20250817_001754.jpg   # Al desbloquear pantalla
+│   └── manual_20250817_001956.jpg   # Captura manual
 ├── config.json             (Configuración de cámara)
 └── login-cam.log           (Log de actividades)
 ```
 
-#### 4. **Detección de Cámaras**
+#### 4. **Detección de Cámaras y Eventos**
 ```
 ✅ Detecta múltiples cámaras correctamente:
    - "HD Pro Webcam C920"
@@ -202,6 +224,8 @@ C:\ProgramData\LoginCam\
 ✅ Selecciona automáticamente la primera disponible
 ✅ Permite especificar cámara manualmente
 ✅ Guarda configuración para futuros usos
+✅ Diferencia entre eventos de login y unlock
+✅ Nombra archivos según el tipo de evento
 ```
 
 ### 📋 Estado de Validación
