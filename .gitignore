@@ -1,0 +1,23 @@
+# Archivos de Windows
+Thumbs.db
+*.tmp
+*.temp
+*.log
+
+# Archivos de PowerShell
+*.ps1xml
+
+# Archivos de prueba y temporales
+Test-*.ps1
+temp/
+tmp/
+
+# Archivos de sistema y IDE
+.DS_Store
+.vscode/
+*.swp
+*.swo
+
+# Archivos específicos del proyecto (estos se crean en runtime)
+# No incluir estos en el repo ya que se crean automáticamente
+ffmpeg-release-essentials.zip
